@@ -411,6 +411,8 @@
             currentUserPage: 1,
             usersPerPage: 40,
             userSearchTerm: '',
+            userRoomFilter: '',
+            selectedUserRows: [],
             stats: {}, 
             analysis: [], 
             pendingEssays: [],
@@ -1932,12 +1934,488 @@
                 hideLoading();
                 if (res && res.success) {
                     state.adminData.users = res.users || [];
-                    applyUserFilter(state.adminData.userSearchTerm || '');
+                    state.adminData.selectedUserRows = [];
+                    applyUserFilter(state.adminData.userSearchTerm || '', state.adminData.userRoomFilter || '');
                     initAdminUsersLayout();
                     renderUsersTableBody();
                 } else {
                     showError('ผิดพลาด', res ? res.message : API_FAILED_MSG);
                 }
+            })
+            .withFailureHandler(function() {
+                hideLoading();
+                showError('ผิดพลาด', API_FAILED_MSG);
+            })
+            .getUsersForAdmin(state.adminToken);
+    }
+
+    function getAvailableUserRooms() {
+        const roomSet = new Set();
+        for (let i = 1; i <= 16; i++) roomSet.add('2/' + i);
+        (state.adminData.users || []).forEach(function(u) {
+            if (u.room) roomSet.add(u.room);
+        });
+        return Array.from(roomSet).sort(function(a, b) {
+            const pA = a.split('/').map(function(n) { return parseInt(n) || 0; });
+            const pB = b.split('/').map(function(n) { return parseInt(n) || 0; });
+            if (pA[0] !== pB[0]) return pA[0] - pB[0];
+            return (pA[1] || 0) - (pB[1] || 0);
+        });
+    }
+
+    function initAdminUsersLayout() {
+        const container = $('admin-users-table');
+        if (!container) return;
+
+        const rooms = getAvailableUserRooms();
+        let roomFilterOptions = '<option value="">ทุกห้อง</option>';
+        rooms.forEach(function(r) {
+            const sel = state.adminData.userRoomFilter === r ? 'selected' : '';
+            roomFilterOptions += '<option value="' + r.replace(/"/g, '&quot;') + '" ' + sel + '>ม.' + r + '</option>';
+        });
+
+        container.innerHTML = [
+            '<div class="mb-4 p-4 bg-gray-50 border border-gray-200 rounded-xl space-y-3">',
+                '<div class="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">',
+                    '<div class="flex flex-col sm:flex-row gap-2 flex-1">',
+                        '<div class="relative flex-1">',
+                            '<div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400"><svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg></div>',
+                            '<input type="text" id="admin-user-search" value="', String(state.adminData.userSearchTerm || '').replace(/"/g, '&quot;'), '" oninput="handleAdminUserSearch(this.value)" placeholder="ค้นหารหัสนักเรียน, ชื่อ-นามสกุล, ห้อง, เลขที่..." class="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg bg-white text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent">',
+                        '</div>',
+                        '<select id="admin-user-room-filter" onchange="handleAdminUserRoomFilter(this.value)" class="border border-gray-300 rounded-lg bg-white px-3 py-2.5 text-sm font-medium text-gray-700 focus:ring-2 focus:ring-blue-500 min-w-[130px]">',
+                            roomFilterOptions,
+                        '</select>',
+                    '</div>',
+                    '<div class="flex flex-wrap gap-2 justify-end">',
+                        '<button onclick="showRenumberUsersModal()" class="bg-amber-500 text-white px-4 py-2.5 rounded-lg shadow-sm hover:bg-amber-600 transition flex items-center gap-1.5 text-sm font-bold"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12"></path></svg> เรียงเลขที่ใหม่</button>',
+                        '<button onclick="showBulkImportUsersModal()" class="bg-emerald-600 text-white px-4 py-2.5 rounded-lg shadow-sm hover:bg-emerald-700 transition flex items-center gap-1.5 text-sm font-bold"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg> เพิ่มทีละมากๆ</button>',
+                        '<button onclick="showUserModal()" class="bg-blue-600 text-white px-4 py-2.5 rounded-lg shadow-sm hover:bg-blue-700 transition flex items-center gap-1.5 text-sm font-bold"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg> เพิ่มผู้ใช้งาน</button>',
+                        '<button onclick="loadAdminUsers()" class="bg-white text-gray-700 border border-gray-300 px-3.5 py-2.5 rounded-lg hover:bg-gray-100 transition flex items-center gap-1.5 text-sm font-medium" title="รีเฟรช"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg></button>',
+                    '</div>',
+                '</div>',
+                '<div id="admin-users-bulk-bar" class="hidden pt-3 border-t border-gray-200 flex flex-wrap items-center justify-between gap-3 bg-red-50/70 px-4 py-2.5 rounded-lg border border-red-100">',
+                    '<div class="flex flex-wrap items-center gap-3 text-sm">',
+                        '<span class="font-bold text-red-700">เลือกแล้ว <span id="selected-users-count">0</span> รายการ</span>',
+                        '<button onclick="selectAllFilteredUsers()" class="text-blue-600 hover:underline font-medium text-xs bg-white px-2.5 py-1 rounded border border-blue-200">เลือกทั้งหมดในรายการที่แสดง (<span id="filtered-users-total">0</span> คน)</button>',
+                        '<button onclick="clearSelectedUsers()" class="text-gray-600 hover:underline font-medium text-xs bg-white px-2.5 py-1 rounded border border-gray-200">ยกเลิกการเลือก</button>',
+                    '</div>',
+                    '<button onclick="deleteSelectedUsers()" class="bg-red-600 text-white px-4 py-2 rounded-lg shadow-sm hover:bg-red-700 transition flex items-center gap-1.5 text-sm font-bold"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg> ลบที่เลือกทั้งหมด</button>',
+                '</div>',
+            '</div>',
+            '<div id="admin-users-list-container"></div>'
+        ].join('');
+    }
+
+    function applyUserFilter(term, roomFilter) {
+        state.adminData.userSearchTerm = term;
+        if (roomFilter !== undefined) state.adminData.userRoomFilter = roomFilter;
+        const lower = (term || '').toLowerCase().trim();
+        const rFilter = (state.adminData.userRoomFilter || '').trim();
+
+        state.adminData.filteredUsers = (state.adminData.users || []).filter(function(u) {
+            if (rFilter && u.room !== rFilter) return false;
+            if (!lower) return true;
+            return (u.studentId + ' ' + u.prefix + u.fullName + ' ' + u.room + ' ' + u.number).toLowerCase().includes(lower);
+        });
+    }
+
+    window.handleAdminUserSearch = function(term) {
+        applyUserFilter(term, state.adminData.userRoomFilter);
+        state.adminData.currentUserPage = 1;
+        renderUsersTableBody();
+    }
+
+    window.handleAdminUserRoomFilter = function(room) {
+        applyUserFilter(state.adminData.userSearchTerm, room);
+        state.adminData.currentUserPage = 1;
+        renderUsersTableBody();
+    }
+
+    function updateSelectedUsersUI() {
+        const count = (state.adminData.selectedUserRows || []).length;
+        const bar = $('admin-users-bulk-bar');
+        const countEl = $('selected-users-count');
+        const totalEl = $('filtered-users-total');
+        if (countEl) countEl.textContent = count;
+        if (totalEl) totalEl.textContent = (state.adminData.filteredUsers || []).length;
+        if (bar) {
+            if (count > 0) bar.classList.remove('hidden');
+            else bar.classList.add('hidden');
+        }
+    }
+
+    window.toggleSelectUser = function(rowIndex, isChecked) {
+        const selected = state.adminData.selectedUserRows || [];
+        const idx = selected.indexOf(rowIndex);
+        if (isChecked && idx === -1) selected.push(rowIndex);
+        else if (!isChecked && idx > -1) selected.splice(idx, 1);
+        state.adminData.selectedUserRows = selected;
+
+        // อัปเดตสถานะ checkbox เลือกทั้งหมดของหน้านี้
+        const selectAllCb = $('select-all-users-page');
+        if (selectAllCb) {
+            const pageCbs = document.querySelectorAll('.user-row-checkbox');
+            let allChecked = pageCbs.length > 0;
+            pageCbs.forEach(function(cb) { if (!cb.checked) allChecked = false; });
+            selectAllCb.checked = allChecked;
+        }
+        updateSelectedUsersUI();
+    }
+
+    window.toggleSelectAllPageUsers = function(isChecked) {
+        const pageCbs = document.querySelectorAll('.user-row-checkbox');
+        const selected = new Set(state.adminData.selectedUserRows || []);
+        pageCbs.forEach(function(cb) {
+            cb.checked = isChecked;
+            const rIdx = parseInt(cb.value);
+            if (isChecked) selected.add(rIdx);
+            else selected.delete(rIdx);
+        });
+        state.adminData.selectedUserRows = Array.from(selected);
+        updateSelectedUsersUI();
+    }
+
+    window.selectAllFilteredUsers = function() {
+        state.adminData.selectedUserRows = (state.adminData.filteredUsers || []).map(function(u) { return u.rowIndex; });
+        renderUsersTableBody();
+    }
+
+    window.clearSelectedUsers = function() {
+        state.adminData.selectedUserRows = [];
+        renderUsersTableBody();
+    }
+
+    window.deleteSelectedUsers = function() {
+        const selected = state.adminData.selectedUserRows || [];
+        if (selected.length === 0) return;
+
+        Swal.fire({
+            title: 'ยืนยันการลบข้อมูลที่เลือก?',
+            html: 'คุณกำลังจะลบข้อมูลนักเรียนจำนวน <b class="text-red-600 text-lg">' + selected.length + '</b> คน<br><span class="text-sm text-gray-500">การลบนี้ไม่สามารถกู้คืนได้</span>',
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#dc2626',
+            confirmButtonText: 'ใช่, ลบทั้งหมด (' + selected.length + ' คน)',
+            cancelButtonText: 'ยกเลิก'
+        }).then(function(res) {
+            if (res.isConfirmed) {
+                showLoading('กำลังลบข้อมูล ' + selected.length + ' รายการ...');
+                google.script.run
+                    .withSuccessHandler(function(apiRes) {
+                        hideLoading();
+                        if (apiRes && apiRes.success) {
+                            Swal.fire({ icon: 'success', title: 'ลบสำเร็จ', text: apiRes.message, timer: 1800, showConfirmButton: false });
+                            loadAdminUsers();
+                        } else {
+                            showError('ผิดพลาด', apiRes ? apiRes.message : API_FAILED_MSG);
+                        }
+                    })
+                    .withFailureHandler(function() {
+                        hideLoading();
+                        showError('ผิดพลาด', API_FAILED_MSG);
+                    })
+                    .deleteUsersBulkAdmin(selected, state.adminToken);
+            }
+        });
+    }
+
+    window.showRenumberUsersModal = function() {
+        const rooms = getAvailableUserRooms();
+        const currentRoom = state.adminData.userRoomFilter || '';
+        let optionsHtml = '<option value="ALL" ' + (!currentRoom ? 'selected' : '') + '>เรียงใหม่ทุกห้องพร้อมกัน</option>';
+        rooms.forEach(function(r) {
+            const sel = currentRoom === r ? 'selected' : '';
+            optionsHtml += '<option value="' + r.replace(/"/g, '&quot;') + '" ' + sel + '>เฉพาะห้อง ม.' + r + '</option>';
+        });
+
+        Swal.fire({
+            title: 'เรียงเลขที่นักเรียนใหม่',
+            html: [
+                '<div class="text-left text-sm space-y-4">',
+                    '<div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800">',
+                        '<p class="font-bold mb-1">เงื่อนไขการจัดเรียงเลขที่ใหม่ในแต่ละห้อง:</p>',
+                        '<ul class="list-disc ml-5 space-y-1 text-xs">',
+                            '<li>เรียงลำดับ <b>นักเรียนชาย</b> (เด็กชาย / นาย) ขึ้นก่อน ตามด้วย <b>นักเรียนหญิง</b> (เด็กหญิง / นางสาว)</li>',
+                            '<li>ภายในกลุ่มเพศเดียวกัน เรียงตาม <b>รหัสประจำตัวนักเรียนจากน้อยไปมาก</b></li>',
+                            '<li>รันเลขที่ใหม่เริ่มตั้งแต่เลขที่ <b>1</b> ในแต่ละห้อง</li>',
+                        '</ul>',
+                    '</div>',
+                    '<div>',
+                        '<label class="font-bold text-gray-700 block mb-1">เลือกห้องที่ต้องการเรียงเลขที่ใหม่:</label>',
+                        '<select id="renumber-room-select" class="w-full border border-gray-300 p-2.5 rounded-lg bg-white focus:ring-2 focus:ring-amber-500 font-medium">',
+                            optionsHtml,
+                        '</select>',
+                    '</div>',
+                '</div>'
+            ].join(''),
+            width: '520px',
+            showCancelButton: true,
+            confirmButtonText: 'ยืนยันเรียงเลขที่ใหม่',
+            cancelButtonText: 'ยกเลิก',
+            confirmButtonColor: '#d97706',
+            preConfirm: function() {
+                return $('renumber-room-select').value;
+            }
+        }).then(function(result) {
+            if (result.isConfirmed) {
+                showLoading('กำลังเรียงเลขที่ใหม่...');
+                google.script.run
+                    .withSuccessHandler(function(res) {
+                        hideLoading();
+                        if (res && res.success) {
+                            showSuccess('สำเร็จ', res.message);
+                            loadAdminUsers();
+                        } else {
+                            showError('ผิดพลาด', res ? res.message : API_FAILED_MSG);
+                        }
+                    })
+                    .withFailureHandler(function() {
+                        hideLoading();
+                        showError('ผิดพลาด', API_FAILED_MSG);
+                    })
+                    .renumberUsersByRoomAdmin(result.value, state.adminToken);
+            }
+        });
+    }
+
+    window.downloadUsersCSVTemplate = function() {
+        let csvContent = "\uFEFFStudentID,Prefix,FullName,Room,Number\n";
+        csvContent += "35001,เด็กชาย,สมชาย ใจดี,2/1,1\n";
+        csvContent += "35002,เด็กหญิง,สมหญิง รักเรียน,2/1,2\n";
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.setAttribute("href", url);
+        link.setAttribute("download", "Users_Template.csv");
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    function parseBulkUsersText(rawText) {
+        const lines = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+        const result = [];
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].trim();
+            if (!line) continue;
+            // รองรับทั้ง Tab (ก๊อปจาก Excel/Sheets) และ Comma (CSV)
+            const delimiter = line.includes('\t') ? '\t' : ',';
+            const cols = line.split(delimiter).map(function(c) { return c.replace(/^"|"$/g, '').trim(); });
+            if (cols.length < 3) continue;
+
+            // ข้ามแถวหัวตาราง (Header)
+            const firstColLower = cols[0].toLowerCase();
+            if (i === 0 && (firstColLower.includes('student') || firstColLower.includes('รหัส'))) continue;
+
+            result.push({
+                studentId: cols[0] || '',
+                prefix: cols[1] || '',
+                fullName: cols[2] || '',
+                room: (cols[3] || '').replace(/^ม\./i, ''),
+                number: cols[4] || ''
+            });
+        }
+        return result;
+    }
+
+    window.handleBulkUsersFileSelect = function(inputEl) {
+        const file = inputEl.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const ta = $('bulk-users-textarea');
+            if (ta) {
+                ta.value = e.target.result;
+                updateBulkUsersPreview();
+            }
+        };
+        reader.readAsText(file);
+    }
+
+    window.updateBulkUsersPreview = function() {
+        const ta = $('bulk-users-textarea');
+        const info = $('bulk-users-preview-count');
+        if (!ta || !info) return;
+        const parsed = parseBulkUsersText(ta.value);
+        info.textContent = 'ตรวจพบข้อมูลพร้อมนำเข้า ' + parsed.length + ' รายการ';
+    }
+
+    window.showBulkImportUsersModal = function() {
+        Swal.fire({
+            title: 'เพิ่มข้อมูลนักเรียนทีละมากๆ',
+            html: [
+                '<div class="text-left text-sm space-y-4">',
+                    '<div class="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900">',
+                        '<div class="flex justify-between items-center mb-1">',
+                            '<span class="font-bold">รูปแบบคอลัมน์ (เรียง 5 ช่อง):</span>',
+                            '<button type="button" onclick="downloadUsersCSVTemplate()" class="text-xs bg-white text-emerald-700 border border-emerald-300 px-2.5 py-1 rounded-lg hover:bg-emerald-100 font-bold">ดาวน์โหลดไฟล์ต้นแบบ CSV</button>',
+                        '</div>',
+                        '<p class="text-xs text-emerald-700 font-mono bg-white/70 p-2 rounded border border-emerald-100">รหัสนักเรียน, คำนำหน้า, ชื่อ-นามสกุล, ห้อง, เลขที่</p>',
+                        '<p class="text-xs text-gray-600 mt-1.5">* สามารถเลือกไฟล์ <b>.csv</b> หรือ <b>ก๊อปปี้จาก Excel / Google Sheets</b> มาวางในช่องด้านล่างได้เลย (รหัสที่ซ้ำระบบจะข้ามให้อัตโนมัติ)</p>',
+                    '</div>',
+                    '<div>',
+                        '<label class="font-bold text-gray-700 block mb-1">เลือกไฟล์ CSV (ถ้ามี):</label>',
+                        '<input type="file" accept=".csv,.txt" onchange="handleBulkUsersFileSelect(this)" class="w-full border border-gray-300 p-2 rounded-lg bg-white text-xs">',
+                    '</div>',
+                    '<div>',
+                        '<div class="flex justify-between items-center mb-1">',
+                            '<label class="font-bold text-gray-700">วางข้อมูลนักเรียนที่นี่ (1 บรรทัดต่อ 1 คน):</label>',
+                            '<span id="bulk-users-preview-count" class="text-xs font-bold text-blue-600">ตรวจพบข้อมูลพร้อมนำเข้า 0 รายการ</span>',
+                        '</div>',
+                        '<textarea id="bulk-users-textarea" oninput="updateBulkUsersPreview()" rows="7" class="w-full border border-gray-300 p-2.5 rounded-lg font-mono text-xs focus:ring-2 focus:ring-emerald-500" placeholder="35001\tเด็กชาย\tสมชาย ใจดี\t2/1\t1\n35002\tเด็กหญิง\tสมหญิง รักเรียน\t2/1\t2"></textarea>',
+                    '</div>',
+                '</div>'
+            ].join(''),
+            width: '680px',
+            showCancelButton: true,
+            confirmButtonText: 'นำเข้าข้อมูลทั้งหมด',
+            cancelButtonText: 'ยกเลิก',
+            confirmButtonColor: '#059669',
+            preConfirm: function() {
+                const raw = $('bulk-users-textarea').value;
+                const parsed = parseBulkUsersText(raw);
+                if (parsed.length === 0) {
+                    Swal.showValidationMessage('ไม่พบข้อมูลนักเรียนที่ถูกต้อง กรุณาตรวจสอบรูปแบบ (รหัส, คำนำหน้า, ชื่อ-นามสกุล, ห้อง, เลขที่)');
+                    return false;
+                }
+                return parsed;
+            }
+        }).then(function(result) {
+            if (result.isConfirmed) {
+                showLoading('กำลังนำเข้าข้อมูล ' + result.value.length + ' รายการ...');
+                google.script.run
+                    .withSuccessHandler(function(res) {
+                        hideLoading();
+                        if (res && res.success) {
+                            showSuccess('นำเข้าสำเร็จ', res.message);
+                            loadAdminUsers();
+                        } else {
+                            showError('ผิดพลาด', res ? res.message : API_FAILED_MSG);
+                        }
+                    })
+                    .withFailureHandler(function() {
+                        hideLoading();
+                        showError('ผิดพลาด', API_FAILED_MSG);
+                    })
+                    .importUsersBulkAdmin(result.value, state.adminToken);
+            }
+        });
+    }
+
+    window.changeUserPage = function(dir) {
+        const total = state.adminData.filteredUsers.length;
+        const perPage = state.adminData.usersPerPage || 40;
+        const totalPages = Math.ceil(total / perPage) || 1;
+        let next = (state.adminData.currentUserPage || 1) + dir;
+        if (next < 1) next = 1;
+        if (next > totalPages) next = totalPages;
+        state.adminData.currentUserPage = next;
+        renderUsersTableBody();
+    }
+
+    window.goToUserPage = function(pageNum) {
+        state.adminData.currentUserPage = pageNum;
+        renderUsersTableBody();
+    }
+
+    function renderUsersTableBody() {
+        const listContainer = $('admin-users-list-container');
+        if (!listContainer) return;
+
+        const allUsers = state.adminData.filteredUsers || [];
+        const perPage = state.adminData.usersPerPage || 40;
+        const totalPages = Math.ceil(allUsers.length / perPage) || 1;
+        if (state.adminData.currentUserPage > totalPages) state.adminData.currentUserPage = totalPages;
+        const currentPage = state.adminData.currentUserPage || 1;
+
+        const startIdx = (currentPage - 1) * perPage;
+        const endIdx = startIdx + perPage;
+        const pageUsers = allUsers.slice(startIdx, endIdx);
+
+        const selectedSet = new Set(state.adminData.selectedUserRows || []);
+        const isAllPageSelected = pageUsers.length > 0 && pageUsers.every(function(u) { return selectedSet.has(u.rowIndex); });
+
+        let html = [
+            '<div class="overflow-x-auto bg-white rounded-xl shadow-sm border border-gray-200">',
+                '<table class="min-w-full divide-y divide-gray-200 text-sm">',
+                    '<thead class="bg-gray-100">',
+                        '<tr>',
+                            '<th class="p-4 text-center w-12">',
+                                '<input type="checkbox" id="select-all-users-page" onchange="toggleSelectAllPageUsers(this.checked)" class="w-4 h-4 text-blue-600 rounded border-gray-300 cursor-pointer" ', (isAllPageSelected ? 'checked' : ''), ' title="เลือกทั้งหมดในหน้านี้">',
+                            '</th>',
+                            '<th class="p-4 text-center font-bold text-gray-700 w-16">#</th>',
+                            '<th class="p-4 text-left font-bold text-gray-700">รหัสนักเรียน</th>',
+                            '<th class="p-4 text-left font-bold text-gray-700">ชื่อ-นามสกุล</th>',
+                            '<th class="p-4 text-center font-bold text-gray-700">ห้อง</th>',
+                            '<th class="p-4 text-center font-bold text-gray-700">เลขที่</th>',
+                            '<th class="p-4 text-center font-bold text-gray-700">จัดการ</th>',
+                        '</tr>',
+                    '</thead>',
+                    '<tbody class="divide-y divide-gray-100">'
+        ].join('');
+
+        if (pageUsers.length === 0) {
+            html += '<tr><td colspan="7" class="p-8 text-center text-gray-500">ไม่พบข้อมูลผู้ใช้งาน</td></tr>';
+        } else {
+            pageUsers.forEach(function(u, idx) {
+                const isChecked = selectedSet.has(u.rowIndex);
+                html += [
+                    '<tr class="hover:bg-gray-50 transition-colors ', (isChecked ? 'bg-blue-50/50' : ''), '">',
+                        '<td class="p-4 text-center">',
+                            '<input type="checkbox" value="', u.rowIndex, '" onchange="toggleSelectUser(', u.rowIndex, ', this.checked)" class="user-row-checkbox w-4 h-4 text-blue-600 rounded border-gray-300 cursor-pointer" ', (isChecked ? 'checked' : ''), '>',
+                        '</td>',
+                        '<td class="p-4 text-center text-gray-400 font-medium">', (startIdx + idx + 1), '</td>',
+                        '<td class="p-4 font-bold text-gray-800 whitespace-nowrap">', u.studentId, '</td>',
+                        '<td class="p-4 text-gray-700">', u.prefix, u.fullName, '</td>',
+                        '<td class="p-4 text-center text-gray-600 whitespace-nowrap"><span class="px-2.5 py-1 bg-blue-50 text-blue-700 rounded-lg font-bold text-xs">ม.', (u.room || '-'), '</span></td>',
+                        '<td class="p-4 text-center text-gray-700 font-medium">', (u.number || '-'), '</td>',
+                        '<td class="p-4 text-center whitespace-nowrap">',
+                            '<div class="flex justify-center gap-2">',
+                                '<button onclick="editUser(', u.rowIndex, ')" class="text-indigo-600 hover:text-indigo-900 bg-indigo-50 px-3 py-1.5 rounded-lg text-xs font-bold transition">แก้ไข</button>',
+                                '<button onclick="deleteUser(', u.rowIndex, ')" class="text-red-600 hover:text-red-900 bg-red-50 px-3 py-1.5 rounded-lg text-xs font-bold transition">ลบ</button>',
+                            '</div>',
+                        '</td>',
+                    '</tr>'
+                ].join('');
+            });
+        }
+
+        html += '</tbody></table></div>';
+
+        // ตัวแบ่งหน้า (Pagination) แสดงหน้าละ 40 รายการ
+        if (allUsers.length > 0) {
+            let pageBtns = '';
+            const maxVisible = 5;
+            let startPage = Math.max(1, currentPage - Math.floor(maxVisible / 2));
+            let endPage = Math.min(totalPages, startPage + maxVisible - 1);
+            if (endPage - startPage + 1 < maxVisible) {
+                startPage = Math.max(1, endPage - maxVisible + 1);
+            }
+
+            for (let p = startPage; p <= endPage; p++) {
+                const activeCls = p === currentPage
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                    : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50';
+                pageBtns += '<button onclick="goToUserPage(' + p + ')" class="px-3.5 py-2 text-sm font-bold border rounded-lg transition-colors ' + activeCls + '">' + p + '</button>';
+            }
+
+            html += [
+                '<div class="flex flex-col sm:flex-row justify-between items-center mt-6 p-4 bg-white rounded-xl shadow-sm border border-gray-200 gap-4">',
+                    '<div class="text-sm font-medium text-gray-500">แสดง ', (startIdx + 1), ' ถึง ', Math.min(endIdx, allUsers.length), ' จากทั้งหมด <span class="font-bold text-gray-800">', allUsers.length, '</span> คน (หน้าละ ', perPage, ' คน)</div>',
+                    '<div class="flex flex-wrap items-center justify-center gap-1.5">',
+                        '<button onclick="goToUserPage(1)" class="px-3 py-2 text-sm font-bold border rounded-lg transition-colors hover:bg-gray-50 ', (currentPage === 1 ? 'opacity-50 cursor-not-allowed text-gray-400' : 'text-gray-700 border-gray-200'), '" ', (currentPage === 1 ? 'disabled' : ''), '>หน้าแรก</button>',
+                        '<button onclick="changeUserPage(-1)" class="px-3 py-2 text-sm font-bold border rounded-lg transition-colors hover:bg-gray-50 ', (currentPage === 1 ? 'opacity-50 cursor-not-allowed text-gray-400' : 'text-blue-600 border-blue-200 hover:border-blue-300'), '" ', (currentPage === 1 ? 'disabled' : ''), '>ก่อนหน้า</button>',
+                        pageBtns,
+                        '<button onclick="changeUserPage(1)" class="px-3 py-2 text-sm font-bold border rounded-lg transition-colors hover:bg-gray-50 ', (currentPage === totalPages ? 'opacity-50 cursor-not-allowed text-gray-400' : 'text-blue-600 border-blue-200 hover:border-blue-300'), '" ', (currentPage === totalPages ? 'disabled' : ''), '>ถัดไป</button>',
+                        '<button onclick="goToUserPage(', totalPages, ')" class="px-3 py-2 text-sm font-bold border rounded-lg transition-colors hover:bg-gray-50 ', (currentPage === totalPages ? 'opacity-50 cursor-not-allowed text-gray-400' : 'text-gray-700 border-gray-200'), '" ', (currentPage === totalPages ? 'disabled' : ''), '>หน้าสุดท้าย</button>',
+                    '</div>',
+                '</div>'
+            ].join('');
+        }
+
+        listContainer.innerHTML = html;
+        updateSelectedUsersUI();
+    }
             })
             .withFailureHandler(function() {
                 hideLoading();
