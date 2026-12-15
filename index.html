@@ -2416,154 +2416,6 @@
         listContainer.innerHTML = html;
         updateSelectedUsersUI();
     }
-            })
-            .withFailureHandler(function() {
-                hideLoading();
-                showError('ผิดพลาด', API_FAILED_MSG);
-            })
-            .getUsersForAdmin(state.adminToken);
-    }
-
-    function initAdminUsersLayout() {
-        const container = $('admin-users-table');
-        if (!container) return;
-
-        container.innerHTML = [
-            '<div class="mb-6 p-4 bg-gray-50 border border-gray-200 rounded-xl flex flex-col md:flex-row gap-4 items-center justify-between">',
-                '<div class="relative w-full md:w-1/2">',
-                    '<div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400"><svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg></div>',
-                    '<input type="text" id="admin-user-search" value="', String(state.adminData.userSearchTerm || '').replace(/"/g, '&quot;'), '" oninput="handleAdminUserSearch(this.value)" placeholder="ค้นหารหัสนักเรียน, ชื่อ-นามสกุล, ห้อง, เลขที่..." class="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg bg-white text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent">',
-                '</div>',
-                '<div class="flex gap-2 w-full md:w-auto justify-end">',
-                    '<button onclick="loadAdminUsers()" class="bg-gray-100 text-gray-700 border border-gray-200 px-4 py-2.5 rounded-lg hover:bg-gray-200 transition flex items-center gap-2 text-sm font-medium"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg> รีเฟรช</button>',
-                    '<button onclick="showUserModal()" class="bg-blue-600 text-white px-5 py-2.5 rounded-lg shadow-sm hover:bg-blue-700 transition flex items-center gap-2 text-sm font-bold"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg> เพิ่มผู้ใช้งาน</button>',
-                '</div>',
-            '</div>',
-            '<div id="admin-users-list-container"></div>'
-        ].join('');
-    }
-
-    function applyUserFilter(term) {
-        state.adminData.userSearchTerm = term;
-        const lower = term.toLowerCase().trim();
-        if (!lower) {
-            state.adminData.filteredUsers = state.adminData.users;
-        } else {
-            state.adminData.filteredUsers = state.adminData.users.filter(function(u) {
-                return (u.studentId + ' ' + u.prefix + u.fullName + ' ' + u.room + ' ' + u.number).toLowerCase().includes(lower);
-            });
-        }
-    }
-
-    window.handleAdminUserSearch = function(term) {
-        applyUserFilter(term);
-        state.adminData.currentUserPage = 1;
-        renderUsersTableBody();
-    }
-
-    window.changeUserPage = function(dir) {
-        const total = state.adminData.filteredUsers.length;
-        const perPage = state.adminData.usersPerPage || 40;
-        const totalPages = Math.ceil(total / perPage) || 1;
-        let next = (state.adminData.currentUserPage || 1) + dir;
-        if (next < 1) next = 1;
-        if (next > totalPages) next = totalPages;
-        state.adminData.currentUserPage = next;
-        renderUsersTableBody();
-    }
-
-    window.goToUserPage = function(pageNum) {
-        state.adminData.currentUserPage = pageNum;
-        renderUsersTableBody();
-    }
-
-    function renderUsersTableBody() {
-        const listContainer = $('admin-users-list-container');
-        if (!listContainer) return;
-
-        const allUsers = state.adminData.filteredUsers || [];
-        const perPage = state.adminData.usersPerPage || 40;
-        const totalPages = Math.ceil(allUsers.length / perPage) || 1;
-        if (state.adminData.currentUserPage > totalPages) state.adminData.currentUserPage = totalPages;
-        const currentPage = state.adminData.currentUserPage || 1;
-
-        const startIdx = (currentPage - 1) * perPage;
-        const endIdx = startIdx + perPage;
-        const pageUsers = allUsers.slice(startIdx, endIdx);
-
-        let html = [
-            '<div class="overflow-x-auto bg-white rounded-xl shadow-sm border border-gray-200">',
-                '<table class="min-w-full divide-y divide-gray-200 text-sm">',
-                    '<thead class="bg-gray-100">',
-                        '<tr>',
-                            '<th class="p-4 text-center font-bold text-gray-700 w-16">#</th>',
-                            '<th class="p-4 text-left font-bold text-gray-700">รหัสนักเรียน</th>',
-                            '<th class="p-4 text-left font-bold text-gray-700">ชื่อ-นามสกุล</th>',
-                            '<th class="p-4 text-center font-bold text-gray-700">ห้อง</th>',
-                            '<th class="p-4 text-center font-bold text-gray-700">เลขที่</th>',
-                            '<th class="p-4 text-center font-bold text-gray-700">จัดการ</th>',
-                        '</tr>',
-                    '</thead>',
-                    '<tbody class="divide-y divide-gray-100">'
-        ].join('');
-
-        if (pageUsers.length === 0) {
-            html += '<tr><td colspan="6" class="p-8 text-center text-gray-500">ไม่พบข้อมูลผู้ใช้งาน</td></tr>';
-        } else {
-            pageUsers.forEach(function(u, idx) {
-                html += [
-                    '<tr class="hover:bg-gray-50 transition-colors">',
-                        '<td class="p-4 text-center text-gray-400 font-medium">', (startIdx + idx + 1), '</td>',
-                        '<td class="p-4 font-bold text-gray-800 whitespace-nowrap">', u.studentId, '</td>',
-                        '<td class="p-4 text-gray-700">', u.prefix, u.fullName, '</td>',
-                        '<td class="p-4 text-center text-gray-600 whitespace-nowrap"><span class="px-2.5 py-1 bg-blue-50 text-blue-700 rounded-lg font-bold text-xs">ม.', (u.room || '-'), '</span></td>',
-                        '<td class="p-4 text-center text-gray-700 font-medium">', (u.number || '-'), '</td>',
-                        '<td class="p-4 text-center whitespace-nowrap">',
-                            '<div class="flex justify-center gap-2">',
-                                '<button onclick="editUser(', u.rowIndex, ')" class="text-indigo-600 hover:text-indigo-900 bg-indigo-50 px-3 py-1.5 rounded-lg text-xs font-bold transition">แก้ไข</button>',
-                                '<button onclick="deleteUser(', u.rowIndex, ')" class="text-red-600 hover:text-red-900 bg-red-50 px-3 py-1.5 rounded-lg text-xs font-bold transition">ลบ</button>',
-                            '</div>',
-                        '</td>',
-                    '</tr>'
-                ].join('');
-            });
-        }
-
-        html += '</tbody></table></div>';
-
-        // ตัวแบ่งหน้า (Pagination) แสดงหน้าละ 40 รายการ
-        if (allUsers.length > 0) {
-            let pageBtns = '';
-            const maxVisible = 5;
-            let startPage = Math.max(1, currentPage - Math.floor(maxVisible / 2));
-            let endPage = Math.min(totalPages, startPage + maxVisible - 1);
-            if (endPage - startPage + 1 < maxVisible) {
-                startPage = Math.max(1, endPage - maxVisible + 1);
-            }
-
-            for (let p = startPage; p <= endPage; p++) {
-                const activeCls = p === currentPage
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                    : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50';
-                pageBtns += '<button onclick="goToUserPage(' + p + ')" class="px-3.5 py-2 text-sm font-bold border rounded-lg transition-colors ' + activeCls + '">' + p + '</button>';
-            }
-
-            html += [
-                '<div class="flex flex-col sm:flex-row justify-between items-center mt-6 p-4 bg-white rounded-xl shadow-sm border border-gray-200 gap-4">',
-                    '<div class="text-sm font-medium text-gray-500">แสดง ', (startIdx + 1), ' ถึง ', Math.min(endIdx, allUsers.length), ' จากทั้งหมด <span class="font-bold text-gray-800">', allUsers.length, '</span> คน (หน้าละ ', perPage, ' คน)</div>',
-                    '<div class="flex flex-wrap items-center justify-center gap-1.5">',
-                        '<button onclick="goToUserPage(1)" class="px-3 py-2 text-sm font-bold border rounded-lg transition-colors hover:bg-gray-50 ', (currentPage === 1 ? 'opacity-50 cursor-not-allowed text-gray-400' : 'text-gray-700 border-gray-200'), '" ', (currentPage === 1 ? 'disabled' : ''), '>หน้าแรก</button>',
-                        '<button onclick="changeUserPage(-1)" class="px-3 py-2 text-sm font-bold border rounded-lg transition-colors hover:bg-gray-50 ', (currentPage === 1 ? 'opacity-50 cursor-not-allowed text-gray-400' : 'text-blue-600 border-blue-200 hover:border-blue-300'), '" ', (currentPage === 1 ? 'disabled' : ''), '>ก่อนหน้า</button>',
-                        pageBtns,
-                        '<button onclick="changeUserPage(1)" class="px-3 py-2 text-sm font-bold border rounded-lg transition-colors hover:bg-gray-50 ', (currentPage === totalPages ? 'opacity-50 cursor-not-allowed text-gray-400' : 'text-blue-600 border-blue-200 hover:border-blue-300'), '" ', (currentPage === totalPages ? 'disabled' : ''), '>ถัดไป</button>',
-                        '<button onclick="goToUserPage(', totalPages, ')" class="px-3 py-2 text-sm font-bold border rounded-lg transition-colors hover:bg-gray-50 ', (currentPage === totalPages ? 'opacity-50 cursor-not-allowed text-gray-400' : 'text-gray-700 border-gray-200'), '" ', (currentPage === totalPages ? 'disabled' : ''), '>หน้าสุดท้าย</button>',
-                    '</div>',
-                '</div>'
-            ].join('');
-        }
-
-        listContainer.innerHTML = html;
-    }
 
     window.editUser = function(rowIndex) {
         const user = state.adminData.users.find(function(u) { return u.rowIndex === rowIndex; });
@@ -2695,6 +2547,74 @@
                     })
                     .deleteUserAdmin(rowIndex, state.adminToken);
             }
+        });
+    }
+
+    window.loadAdminGrading = function() {
+        showLoading('กำลังดึงข้อสอบรอตรวจ...');
+        google.script.run
+            .withSuccessHandler(function(res) {
+                hideLoading();
+                if (res && res.success) {
+                    state.adminData.pendingEssays = res.data;
+                    renderPendingEssays();
+                }
+            })
+            .withFailureHandler(function() {
+                hideLoading();
+                showError('ผิดพลาด', API_FAILED_MSG);
+            })
+            .getPendingEssays(state.adminToken);
+    }
+
+    function renderPendingEssays() {
+        const list = state.adminData.pendingEssays;
+        let html = '';
+        if (!list || list.length === 0) {
+            html = '<div class="p-10 text-center text-gray-500 bg-gray-50 rounded-xl border border-gray-100">ไม่มีข้อสอบอัตนัยที่รอการตรวจในขณะนี้</div>';
+        } else {
+            html = '<div class="overflow-x-auto bg-white rounded-xl shadow border border-teal-100"><table class="min-w-full divide-y text-sm"><thead class="bg-teal-50"><tr><th class="p-4 text-left font-bold text-teal-800">วันที่-เวลา</th><th class="p-4 text-left font-bold text-teal-800">ชื่อนักเรียน</th><th class="p-4 text-center font-bold text-teal-800">ประเภท</th><th class="p-4 text-center font-bold text-teal-800">คะแนนปรนัย</th><th class="p-4 text-center font-bold text-teal-800">สถานะ</th><th class="p-4 text-right font-bold text-teal-800">จัดการ</th></tr></thead><tbody class="divide-y divide-gray-100">';
+            list.forEach(function(item, idx) {
+                html += '<tr class="hover:bg-teal-50/30 transition-colors"><td class="p-4 whitespace-nowrap text-gray-600">' + item.timestamp + '</td><td class="p-4 font-medium text-gray-800">' + item.studentName + ' <span class="text-xs text-gray-500 block">ม.' + item.room + ' เลขที่ ' + item.number + '</span></td><td class="p-4 text-center"><span class="px-2 py-1 rounded text-xs font-bold bg-indigo-100 text-indigo-800">' + item.type + '</span></td><td class="p-4 text-center font-bold text-gray-700">' + item.scoreMCQ + ' / ' + item.totalQuestions + '</td><td class="p-4 text-center"><span class="px-2 py-1 rounded-full text-xs font-bold bg-orange-100 text-orange-700 animate-pulse">รอตรวจ</span></td><td class="p-4 text-right"><button onclick="openGradingModal(' + idx + ')" class="bg-teal-600 text-white px-4 py-2 rounded-lg text-sm shadow hover:bg-teal-700 transition">ตรวจข้อสอบ</button></td></tr>';
+            });
+            html += '</tbody></table></div>';
+        }
+        $('admin-grading-table').innerHTML = html;
+    }
+
+    window.openGradingModal = function(index) {
+        const item = state.adminData.pendingEssays[index];
+        let questionsHtml = '';
+        const essayKeys = Object.keys(item.answerData).filter(function(k) { return item.answerData[k].type === 'essay'; });
+        if (essayKeys.length === 0) return Swal.fire('แจ้งเตือน', 'ไม่พบคำตอบอัตนัยสำหรับรายการนี้', 'info');
+        
+        essayKeys.forEach(function(qId, i) {
+            const ansData = item.answerData[qId];
+            questionsHtml += '<div class="mb-6 p-5 bg-orange-50 rounded-xl border border-orange-200"><h4 class="font-bold text-gray-800 mb-2">ข้อที่ ' + (i+1) + ' <span class="text-xs text-gray-500 font-normal ml-2">(รหัสข้อ: ' + qId + ')</span></h4><div class="p-3 bg-white border border-gray-200 rounded-lg text-gray-700 mb-4 whitespace-pre-wrap">' + (ansData.answer || '<span class="text-gray-400 italic">ไม่ได้พิมพ์คำตอบ</span>') + '</div><div class="flex items-center gap-3"><label class="font-bold text-teal-700">ให้คะแนน:</label><input type="number" id="grade-' + qId + '" class="w-24 p-2 border border-gray-300 rounded" min="0" max="' + ansData.maxScore + '" value="0"><span class="text-sm text-gray-500">/ ' + ansData.maxScore + '</span></div></div>';
+        });
+        
+        Swal.fire({
+            title: 'ตรวจข้อสอบอัตนัย',
+            html: '<div class="text-left"><div class="mb-4 text-sm text-gray-600"><b>ผู้สอบ:</b> ' + item.studentName + ' (ม.' + item.room + ' เลขที่ ' + item.number + ')<br><b>คะแนนปรนัย:</b> ' + item.scoreMCQ + ' คะแนน</div>' + questionsHtml + '</div>',
+            width: '700px',
+            showCancelButton: true,
+            confirmButtonText: 'บันทึกคะแนน',
+            confirmButtonColor: '#0d9488',
+            preConfirm: function() {
+                const scores = {};
+                for (let i=0; i<essayKeys.length; i++) {
+                    const qId = essayKeys[i];
+                    const scoreVal = document.getElementById('grade-' + qId).value;
+                    if (scoreVal === '' || scoreVal < 0 || scoreVal > item.answerData[qId].maxScore) {
+                        Swal.showValidationMessage('กรุณากรอกคะแนนข้อ ' + qId + ' ให้ถูกต้อง (0 - ' + item.answerData[qId].maxScore + ')');
+                        return false;
+                    }
+                    scores[qId] = parseFloat(scoreVal);
+                }
+                return scores;
+            }
+        }).then(function(result) {
+            if (result.isConfirmed) saveGrades(item.resultRowIndex, item.studentId, item.type, result.value);
         });
     }
 
